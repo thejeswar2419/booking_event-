@@ -1,0 +1,13 @@
+# Use this workspace to collaborate
+workspace:
+  id: 42168c85-b6f3-4cb1-888a-ce20e083745a
+
+cloudResources:
+  collections:
+    ../postman/collections/Event Ticket Booking: 16cbff4f-8653-4f43-8f31-c67f0ff7b96f
+
+# All resources in the `postman/` folder are automatically registered in Local View.
+# Point to additional files outside the `postman/` folder to register them individually. Example:
+#localResources:
+#  collections:
+#    - ../tests/E2E Test Collection/

@@ -1,0 +1,10 @@
+$kind: http-request
+url: "{{baseUrl}}/api/events/{{eventId}}"
+method: GET
+headers:
+  Content-Type: application/json
+scripts:
+  - type: afterResponse
+    code: pm.test("8 tickets left",()=>pm.expect(pm.response.json().available).to.eql(8));
+    language: text/javascript
+order: 4000

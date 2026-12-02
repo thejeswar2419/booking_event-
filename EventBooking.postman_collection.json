@@ -1,0 +1,171 @@
+{
+  "info": {
+    "name": "Event Ticket Booking",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "eventId",
+      "value": ""
+    },
+    {
+      "key": "bookingId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Create event",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/events",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"TechFest Live\",\n  \"venue\": \"Bengaluru Auditorium\",\n  \"startsAt\": \"2030-06-01T18:00:00\",\n  \"price\": 499,\n  \"capacity\": 10\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Created\", () => pm.response.to.have.status(201));",
+              "pm.collectionVariables.set(\"eventId\",pm.response.json().id);"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Successful booking",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/bookings",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"eventId\": \"{{eventId}}\",\n  \"customer\": \"Demo customer\",\n  \"quantity\": 2,\n  \"simulateFailure\": false\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Confirmed\",()=>pm.expect(pm.response.json().status).to.eql(\"CONFIRMED\"));",
+              "pm.collectionVariables.set(\"bookingId\",pm.response.json().id);"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Failed payment booking",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/bookings",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"eventId\": \"{{eventId}}\",\n  \"customer\": \"Demo customer 2\",\n  \"quantity\": 2,\n  \"simulateFailure\": true\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Payment failed and released\",()=>pm.expect(pm.response.json().status).to.eql(\"PAYMENT_FAILED\"));"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Check remaining tickets",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/events/{{eventId}}",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"8 tickets left\",()=>pm.expect(pm.response.json().available).to.eql(8));"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Check successful payment",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/payments/{{bookingId}}",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      }
+    },
+    {
+      "name": "List bookings",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/bookings",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Retry booking",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/bookings/{{bookingId}}/retry",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      }
+    }
+  ]
+}

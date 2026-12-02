@@ -1,0 +1,19 @@
+$kind: http-request
+url: "{{baseUrl}}/api/bookings"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: text
+  content: |-
+    {
+      "eventId": "{{eventId}}",
+      "customer": "Demo customer 2",
+      "quantity": 2,
+      "simulateFailure": true
+    }
+scripts:
+  - type: afterResponse
+    code: pm.test("Payment failed and released",()=>pm.expect(pm.response.json().status).to.eql("PAYMENT_FAILED"));
+    language: text/javascript
+order: 3000

@@ -1,0 +1,6 @@
+$kind: http-request
+url: "{{baseUrl}}/api/payments/{{bookingId}}"
+method: GET
+headers:
+  Content-Type: application/json
+order: 5000

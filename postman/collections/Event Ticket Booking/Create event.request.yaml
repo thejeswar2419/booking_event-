@@ -1,0 +1,22 @@
+$kind: http-request
+url: "{{baseUrl}}/api/events"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: text
+  content: |-
+    {
+      "name": "TechFest Live",
+      "venue": "Bengaluru Auditorium",
+      "startsAt": "2030-06-01T18:00:00",
+      "price": 499,
+      "capacity": 10
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Created", () => pm.response.to.have.status(201));
+      pm.collectionVariables.set("eventId",pm.response.json().id);
+    language: text/javascript
+order: 1000
