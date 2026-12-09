@@ -1,6 +1,1033 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>EventDesk | Ticket booking</title><style>
-*{box-sizing:border-box}body{margin:0;background:#f3f5f9;color:#202a3b;font:15px/1.5 system-ui,sans-serif}header{background:#15243b;color:white;padding:22px max(5%,calc((100% - 1120px)/2));display:flex;justify-content:space-between;align-items:center;gap:16px}h1,h2,h3,p{margin:0}header h1{font-size:25px}header p{color:#b9c7dc;font-size:13px}main{max-width:1120px;margin:30px auto;padding:0 18px}h2{font-size:21px;margin-bottom:14px}h3{font-size:17px}section{margin-bottom:24px}.panel,.event{background:white;border:1px solid #dce3ed;border-radius:12px;padding:20px;box-shadow:0 2px 8px #15243b08}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:14px}.forms{display:grid;grid-template-columns:1fr 1fr;gap:16px}label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}input,select{width:100%;padding:10px;border:1px solid #bec9d9;border-radius:7px;background:white;font:inherit;color:inherit}input[type=checkbox]{width:auto}button{background:#275dba;color:white;border:0;border-radius:7px;padding:10px 15px;font:600 14px system-ui;cursor:pointer}button:disabled{opacity:.5;cursor:wait}button.secondary{background:#e9effa;color:#2454a3}form button{margin-top:14px;width:100%}.muted{color:#66758b;font-size:13px}.line{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.price{font-size:23px;font-weight:700;margin-top:12px}.pill{display:inline-block;border-radius:20px;padding:4px 9px;background:#edf0f5;font-size:12px;font-weight:650}.good{background:#e1f5e9;color:#17643b}.bad{background:#fce7e7;color:#a52626}.pending{background:#fff1d4;color:#855900}.event p{margin:5px 0}.bar{height:7px;background:#e7ebf2;border-radius:8px;overflow:hidden;margin:12px 0}.bar span{display:block;height:100%;background:#2d8b72}.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap}th,td{padding:11px 9px;border-bottom:1px solid #e6eaf0;font-size:13px}th{color:#58677d}#message{padding:12px 16px;border-radius:8px;margin-bottom:18px;white-space:pre-wrap}#message:empty{display:none}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;background:#f3f5f9;padding:12px;border-radius:8px}details{margin-top:15px}summary{cursor:pointer;color:#275dba} @media(max-width:700px){.forms{grid-template-columns:1fr}header{padding:18px}main{margin-top:18px}}
-</style></head><body><header><div><h1>EventDesk</h1><p>Spring Boot microservices • Event ticket booking</p></div><span id="health" class="pill">Checking gateway…</span></header><main><div id="message" role="status" aria-live="polite"></div><section><div class="line"><h2>Available events</h2><button class="secondary" id="refresh">Refresh data</button></div><div id="events" class="grid"></div></section><section class="forms"><form id="create" class="panel"><h2 id="eventFormTitle">Create an event</h2><label for="name">Event name</label><input id="name" name="name" required placeholder="TechFest Live"><label for="venue">Venue</label><input id="venue" name="venue" required placeholder="Bengaluru Auditorium"><label for="startsAt">Date and time</label><input id="startsAt" name="startsAt" type="datetime-local" required><label for="price">Ticket price</label><input id="price" name="price" type="number" min="0.01" max="9999999999.99" step="0.01" value="499" required><label for="capacity">Ticket capacity</label><input id="capacity" name="capacity" type="number" min="1" max="1000000" value="10" required><p id="editHint" class="muted"></p><button id="saveEvent">Create event</button><button type="button" class="secondary" id="discardEdit" hidden>Discard changes</button></form><form id="book" class="panel"><h2>Book tickets</h2><label for="eventId">Select event</label><select id="eventId" name="eventId" required></select><label for="customer">Customer name</label><input id="customer" name="customer" required placeholder="Your name"><label for="quantity">Quantity (1–20)</label><input id="quantity" name="quantity" type="number" min="1" max="20" value="2" required><p id="estimate" class="price">—</p><label><input type="checkbox" name="simulateFailure"> Simulate payment failure</label><p class="muted">For testing only. No real payments are made. You can request more tickets than available to test rejection.</p><button>Book tickets</button></form></section><section class="panel"><div class="line"><h2>Booking history</h2><span class="muted">Live data from Booking Service</span></div><div class="tablewrap"><table><thead><tr><th>Customer</th><th>Event</th><th>Tickets</th><th>Total</th><th>Status</th><th>Actions</th></tr></thead><tbody id="bookings"></tbody></table></div><details open><summary>Latest API response / payment details</summary><pre id="response">No request yet.</pre></details></section><p class="muted">Requests go through API Gateway → Event, Booking and Payment services. This is a local learning application.</p></main><script>
-'use strict';const $=id=>document.getElementById(id);let events=[],editing=null;const money=n=>n==null?'—':new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(n);const text=(tag,value,cls)=>{const el=document.createElement(tag);el.textContent=value??'—';if(cls)el.className=cls;return el};function notice(s,kind='good'){$('message').textContent=s;$('message').className=kind}function show(data){$('response').textContent=JSON.stringify(data,null,2)}async function api(path,method='GET',body){const r=await fetch(path,{method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(30000)});const raw=await r.text();let data;try{data=JSON.parse(raw)}catch{data=raw}if(!r.ok){show(data);throw Error('HTTP '+r.status+': '+(data?.message||data?.error||raw||r.statusText))}return data}function statusClass(s){return ['CONFIRMED','SUCCESS','CANCELLED','REFUNDED'].includes(s)?'good':['PAYMENT_FAILED','REJECTED','FAILED'].includes(s)?'bad':'pending'}function estimate(){const e=events.find(e=>String(e.id)===$('eventId').value);$('estimate').textContent=e?'Estimated total: '+money(e.price*Number($('quantity').value||0)):'Select an event'}function renderEvents(){const root=$('events'),select=$('eventId'),old=select.value;root.replaceChildren();select.replaceChildren();select.append(new Option('Choose an event',''));for(const e of events){select.append(new Option(`${e.name} (${e.available} left)`,e.id));const card=text('article','','event');card.append(text('h3',e.name),text('p',e.venue,'muted'),text('p',String(e.startsAt).replace('T',' '),'muted'),text('p',money(e.price),'price'),text('p',`${e.available} / ${e.capacity} tickets available`));const bar=text('div','','bar'),fill=text('span','');fill.style.width=Math.max(0,Math.min(100,100*e.available/e.capacity))+'%';bar.append(fill);card.append(bar);const b=text('button','Select event','secondary');b.onclick=()=>{select.value=e.id;estimate();$('book').scrollIntoView({behavior:'smooth'});$('customer').focus()};card.append(b);const edit=text('button','Edit event','secondary');edit.style.marginLeft='6px';edit.onclick=()=>{editing=e.id;for(const key of ['name','venue','price','capacity'])$(key).value=e[key];$('startsAt').value=String(e.startsAt).slice(0,16);$('eventFormTitle').textContent='Edit event #'+e.id;$('saveEvent').textContent='Save changes';$('discardEdit').hidden=false;$('editHint').textContent=`${e.capacity-e.available} seats already reserved. Capacity must not be below this number. Price changes affect future bookings only.`;$('create').scrollIntoView({behavior:'smooth'});};card.append(edit);root.append(card)}if(!events.length)root.append(text('p','No events yet. Create one below.','muted'));if(events.some(e=>String(e.id)===old))select.value=old;estimate()}
-function renderBookings(rows){const root=$('bookings');root.replaceChildren();for(const b of rows){const tr=document.createElement('tr');for(const v of [b.customer,events.find(e=>e.id===b.eventId)?.name||`#${b.eventId}`,b.quantity,money(b.total)])tr.append(text('td',v));const st=text('td','');st.append(text('span',b.status,'pill '+statusClass(b.status)));tr.append(st);const actions=text('td','');const p=text('button','Payment','secondary');p.onclick=()=>action(p,async()=>{show(await api('/api/payments/'+encodeURIComponent(b.id)));notice('Payment details loaded.')});actions.append(p);if(b.status==='CONFIRMED'){const cancel=text('button','Cancel booking','secondary');cancel.style.marginLeft='6px';cancel.onclick=()=>{if(confirm('Cancel this booking, refund the simulated payment and release '+b.quantity+' tickets?'))action(cancel,async()=>{const result=await api('/api/bookings/'+encodeURIComponent(b.id)+'/cancel','POST');show(result);notice('Booking status: '+result.status,statusClass(result.status));await refresh()})};actions.append(cancel)}if(b.status.startsWith('PENDING')){const retry=text('button','Retry','secondary');retry.style.marginLeft='6px';retry.onclick=()=>action(retry,async()=>{const result=await api('/api/bookings/'+encodeURIComponent(b.id)+'/retry','POST');show(result);notice('Booking status: '+result.status,statusClass(result.status));await refresh()});actions.append(retry)}tr.append(actions);root.append(tr)}if(!rows.length){const tr=document.createElement('tr'),td=text('td','No bookings yet.','muted');td.colSpan=6;tr.append(td);root.append(tr)}}async function refresh(){const results=await Promise.allSettled([api('/actuator/health'),api('/api/events'),api('/api/bookings')]);const [h,e,b]=results;$('health').textContent=h.status==='fulfilled'?'Gateway: '+h.value.status:'Gateway unreachable';$('health').className='pill '+(h.status==='fulfilled'&&h.value.status==='UP'?'good':'bad');if(e.status==='fulfilled'){events=e.value;renderEvents()}else $('events').replaceChildren(text('p',e.reason.message,'muted'));if(b.status==='fulfilled')renderBookings(b.value);else {$('bookings').replaceChildren();const tr=document.createElement('tr'),td=text('td',b.reason.message);td.colSpan=6;tr.append(td);$('bookings').append(tr)}}async function action(button,fn){button.disabled=true;try{await fn()}catch(e){notice(e.message,'bad')}finally{button.disabled=false}}$('refresh').onclick=()=>action($('refresh'),refresh);$('eventId').onchange=estimate;$('quantity').oninput=estimate;const tomorrow=new Date(Date.now()+86400000);tomorrow.setMinutes(tomorrow.getMinutes()-tomorrow.getTimezoneOffset());$('startsAt').value=tomorrow.toISOString().slice(0,16);function resetEditor(){editing=null;$('create').reset();$('startsAt').value=tomorrow.toISOString().slice(0,16);$('eventFormTitle').textContent='Create an event';$('saveEvent').textContent='Create event';$('discardEdit').hidden=true;$('editHint').textContent=''}$('discardEdit').onclick=resetEditor;$('create').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);action(e.submitter,async()=>{const wasEditing=editing!==null;const result=await api(wasEditing?'/api/events/'+editing:'/api/events',wasEditing?'PUT':'POST',{name:f.get('name').trim(),venue:f.get('venue').trim(),startsAt:f.get('startsAt'),price:Number(f.get('price')),capacity:Number(f.get('capacity'))});show(result);notice((wasEditing?'Event updated: ':'Event created: ')+result.name);resetEditor();await refresh();$('eventId').value=result.id;estimate()})};$('book').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);action(e.submitter,async()=>{const result=await api('/api/bookings','POST',{eventId:Number(f.get('eventId')),customer:f.get('customer').trim(),quantity:Number(f.get('quantity')),simulateFailure:f.has('simulateFailure')});show(result);notice('Booking status: '+result.status,statusClass(result.status));await refresh()})};refresh();
-</script></body></html>
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>EventDesk | Ticket booking</title>
+  <style>
+    * {
+      box-sizing: border-box
+    }
+
+    body {
+      margin: 0;
+      background: #f3f5f9;
+      color: #202a3b;
+      font: 15px/1.5 system-ui, sans-serif
+    }
+
+    header {
+      background: #15243b;
+      color: white;
+      padding: 18px max(5%, calc((100% - 1120px)/2));
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap
+    }
+
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0
+    }
+
+    header h1 {
+      font-size: 24px
+    }
+
+    header p {
+      color: #b9c7dc;
+      font-size: 13px
+    }
+
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap
+    }
+
+    main {
+      max-width: 1120px;
+      margin: 28px auto;
+      padding: 0 18px
+    }
+
+    h2 {
+      font-size: 21px;
+      margin-bottom: 14px
+    }
+
+    h3 {
+      font-size: 17px
+    }
+
+    section {
+      margin-bottom: 24px
+    }
+
+    .panel,
+    .event {
+      background: white;
+      border: 1px solid #dce3ed;
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: 0 2px 8px #15243b08
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(245px, 1fr));
+      gap: 14px
+    }
+
+    .forms {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px
+    }
+
+    .stat {
+      background: #f8fafd;
+      border: 1px solid #e2e8f2;
+      border-radius: 10px;
+      padding: 14px
+    }
+
+    .stat .label {
+      font-size: 12px;
+      color: #5f6f86;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: .03em
+    }
+
+    .stat .val {
+      font-size: 22px;
+      font-weight: 700;
+      margin-top: 4px;
+      color: #15243b
+    }
+
+    label {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      margin: 10px 0 4px
+    }
+
+    input,
+    select {
+      width: 100%;
+      padding: 10px;
+      border: 1px solid #bec9d9;
+      border-radius: 7px;
+      background: white;
+      font: inherit;
+      color: inherit
+    }
+
+    input[type=checkbox] {
+      width: auto
+    }
+
+    button {
+      background: #275dba;
+      color: white;
+      border: 0;
+      border-radius: 7px;
+      padding: 10px 15px;
+      font: 600 14px system-ui;
+      cursor: pointer
+    }
+
+    button:disabled {
+      opacity: .5;
+      cursor: wait
+    }
+
+    button.secondary {
+      background: #e9effa;
+      color: #2454a3
+    }
+
+    button.danger {
+      background: #fce7e7;
+      color: #a52626
+    }
+
+    button.ghost {
+      background: rgba(255, 255, 255, .14);
+      color: white;
+      padding: 7px 12px;
+      font-size: 13px
+    }
+
+    form button {
+      margin-top: 14px;
+      width: 100%
+    }
+
+    .muted {
+      color: #66758b;
+      font-size: 13px
+    }
+
+    .line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 12px
+    }
+
+    .price {
+      font-size: 23px;
+      font-weight: 700;
+      margin-top: 12px
+    }
+
+    .pill {
+      display: inline-block;
+      border-radius: 20px;
+      padding: 4px 10px;
+      background: #edf0f5;
+      color: #202a3b;
+      font-size: 12px;
+      font-weight: 650
+    }
+
+    .good {
+      background: #e1f5e9;
+      color: #17643b
+    }
+
+    .bad {
+      background: #fce7e7;
+      color: #a52626
+    }
+
+    .pending {
+      background: #fff1d4;
+      color: #855900
+    }
+
+    .admin-badge {
+      background: #dbeafe;
+      color: #1e40af
+    }
+
+    .user-badge {
+      background: #e1f5e9;
+      color: #17643b
+    }
+
+    .event p {
+      margin: 5px 0
+    }
+
+    .bar {
+      height: 7px;
+      background: #e7ebf2;
+      border-radius: 8px;
+      overflow: hidden;
+      margin: 12px 0
+    }
+
+    .bar span {
+      display: block;
+      height: 100%;
+      background: #2d8b72
+    }
+
+    .tablewrap {
+      overflow: auto
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      white-space: nowrap
+    }
+
+    th,
+    td {
+      padding: 11px 9px;
+      border-bottom: 1px solid #e6eaf0;
+      font-size: 13px
+    }
+
+    th {
+      color: #58677d
+    }
+
+    #message {
+      padding: 12px 16px;
+      border-radius: 8px;
+      margin-bottom: 18px;
+      white-space: pre-wrap
+    }
+
+    #message:empty {
+      display: none
+    }
+
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font-size: 13px;
+      background: #f3f5f9;
+      padding: 12px;
+      border-radius: 8px
+    }
+
+    details {
+      margin-top: 15px
+    }
+
+    summary {
+      cursor: pointer;
+      color: #275dba
+    }
+
+    .tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 16px;
+      flex-wrap: wrap
+    }
+
+    .tab {
+      background: #e9effa;
+      color: #2454a3;
+      padding: 8px 14px;
+      border-radius: 7px;
+      font-size: 13px;
+      font-weight: 600
+    }
+
+    .tab.active {
+      background: #275dba;
+      color: white
+    }
+
+    .auth-wrap {
+      max-width: 480px;
+      margin: 0 auto
+    }
+
+    [hidden] {
+      display: none !important
+    }
+
+    @media(max-width:700px) {
+      .forms {
+        grid-template-columns: 1fr
+      }
+
+      header {
+        padding: 16px
+      }
+
+      main {
+        margin-top: 18px
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <header>
+    <div>
+      <h1>EventDesk</h1>
+    </div>
+    <div class="header-right">
+      <span id="health" class="pill">Checking gateway…</span>
+      <span id="userBadge" class="pill" hidden></span>
+      <button id="logoutBtn" class="ghost" hidden>Sign out</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="message" role="status" aria-live="polite"></div>
+
+    <!-- Authentication Section (shown when not signed in) -->
+    <section id="authSection" class="panel auth-wrap">
+      <div class="tabs">
+        <button type="button" class="tab active" id="tabLogin">Sign In</button>
+        <button type="button" class="tab" id="tabRegister">Create Account</button>
+      </div>
+
+      <form id="loginForm">
+        <h2>Sign in to EventDesk</h2>
+        <p class="muted">Users can book tickets; Admins can create events and view all activity.</p>
+        <label for="loginUsername">Username or Email</label>
+        <input id="loginUsername" name="username" required placeholder="alice or admin">
+        <label for="loginPassword">Password</label>
+        <input id="loginPassword" name="password" type="password" required placeholder="••••••••">
+        <button type="submit">Sign In</button>
+        <p class="muted" style="margin-top:10px">Default admin account: <code>admin</code> / <code>admin123</code></p>
+      </form>
+
+      <form id="registerForm" hidden>
+        <h2>Create a User Account</h2>
+        <p class="muted">Register to book tickets and manage your bookings.</p>
+        <label for="regUsername">Username (min 3 characters)</label>
+        <input id="regUsername" name="username" required minlength="3" maxlength="50" placeholder="alice">
+        <label for="regEmail">Email</label>
+        <input id="regEmail" name="email" type="email" required placeholder="alice@example.com">
+        <label for="regPassword">Password (min 6 characters)</label>
+        <input id="regPassword" name="password" type="password" required minlength="6" placeholder="••••••••">
+        <button type="submit">Create Account</button>
+      </form>
+    </section>
+
+    <!-- Events Section (public browsing) -->
+    <section>
+      <div class="line">
+        <h2>Available events</h2>
+        <button class="secondary" id="refresh">Refresh data</button>
+      </div>
+      <div id="events" class="grid"></div>
+    </section>
+
+    <!-- Admin: Create / Edit Event + Book Tickets -->
+    <section id="workspaceForms" class="forms" hidden>
+      <form id="create" class="panel" hidden>
+        <h2 id="eventFormTitle">Create an event</h2>
+        <label for="name">Event name</label>
+        <input id="name" name="name" required placeholder="TechFest Live">
+        <label for="venue">Venue</label>
+        <input id="venue" name="venue" required placeholder="Bengaluru Auditorium">
+        <label for="startsAt">Date and time</label>
+        <input id="startsAt" name="startsAt" type="datetime-local" required>
+        <label for="price">Ticket price</label>
+        <input id="price" name="price" type="number" min="0.01" max="9999999999.99" step="0.01" value="499" required>
+        <label for="capacity">Ticket capacity</label>
+        <input id="capacity" name="capacity" type="number" min="1" max="1000000" value="10" required>
+        <p id="editHint" class="muted"></p>
+        <button id="saveEvent">Create event</button>
+        <button type="button" class="secondary" id="discardEdit" hidden>Discard changes</button>
+      </form>
+
+      <form id="book" class="panel">
+        <h2>Book tickets</h2>
+        <label for="eventId">Select event</label>
+        <select id="eventId" name="eventId" required></select>
+        <label for="customer">Attendee / Customer name</label>
+        <input id="customer" name="customer" required placeholder="Your name">
+        <label for="quantity">Quantity (1–20)</label>
+        <input id="quantity" name="quantity" type="number" min="1" max="20" value="2" required>
+        <p id="estimate" class="price">—</p>
+        <p id="bookWarning" class="pill bad" hidden></p>
+        <label><input type="checkbox" name="simulateFailure"> Simulate payment failure</label>
+        <p class="muted">For testing only. No real payments are made.</p>
+        <button id="bookSubmit">Book tickets</button>
+      </form>
+    </section>
+
+    <!-- User Bookings Section (for USER role) -->
+    <section id="userBookingsSection" class="panel" hidden>
+      <div class="line">
+        <h2>My bookings</h2>
+        <span class="muted">Your ticket bookings and payment status</span>
+      </div>
+      <div class="tablewrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Customer</th>
+              <th>Event</th>
+              <th>Tickets</th>
+              <th>Total</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="userBookings"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Admin Activity Dashboard (for ADMIN role) -->
+    <section id="adminDashboard" class="panel" hidden>
+      <div class="line">
+        <h2>Admin Activity Dashboard</h2>
+        <span class="muted">All bookings, payments, seat reservations &amp; users</span>
+      </div>
+      <div class="stats" id="adminStats"></div>
+      <div class="tabs">
+        <button type="button" class="tab active" data-admin-tab="bookings">All Bookings</button>
+        <button type="button" class="tab" data-admin-tab="payments">All Payments</button>
+        <button type="button" class="tab" data-admin-tab="reservations">Seat Reservations</button>
+        <button type="button" class="tab" data-admin-tab="users">Registered Users</button>
+      </div>
+
+      <div id="adminTabBookings" class="tablewrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Account</th>
+              <th>Customer</th>
+              <th>Event</th>
+              <th>Tickets</th>
+              <th>Total</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="adminBookings"></tbody>
+        </table>
+      </div>
+      <div id="adminTabPayments" class="tablewrap" hidden>
+        <table>
+          <thead>
+            <tr>
+              <th>Booking ID</th>
+              <th>Amount</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="adminPayments"></tbody>
+        </table>
+      </div>
+      <div id="adminTabReservations" class="tablewrap" hidden>
+        <table>
+          <thead>
+            <tr>
+              <th>Booking ID</th>
+              <th>Event</th>
+              <th>Quantity</th>
+              <th>Total</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="adminReservations"></tbody>
+        </table>
+      </div>
+      <div id="adminTabUsers" class="tablewrap" hidden>
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Username</th>
+              <th>Email</th>
+              <th>Role</th>
+              <th>Joined</th>
+            </tr>
+          </thead>
+          <tbody id="adminUsers"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <details open>
+        <summary>Latest API response / payment details</summary>
+        <pre id="response">No request yet.</pre>
+      </details>
+    </section>
+  </main>
+
+  <script>
+    'use strict';
+    const $ = id => document.getElementById(id);
+    const STORAGE_KEY = 'eventdesk_auth';
+    let auth = loadAuth();
+    let events = [];
+    let editing = null;
+    let activeAdminTab = 'bookings';
+
+    function loadAuth() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        return raw ? JSON.parse(raw) : null;
+      } catch { return null; }
+    }
+    function saveAuth(data) {
+      auth = data;
+      if (data) localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      else localStorage.removeItem(STORAGE_KEY);
+      syncAuthUI();
+    }
+
+    const money = n => n == null ? '—' : new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(n);
+    const text = (tag, value, cls) => {
+      const el = document.createElement(tag);
+      el.textContent = value ?? '—';
+      if (cls) el.className = cls;
+      return el;
+    };
+    function notice(s, kind = 'good') {
+      $('message').textContent = s;
+      $('message').className = kind;
+    }
+    function show(data) {
+      $('response').textContent = typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+    }
+
+    async function api(path, method = 'GET', body) {
+      const headers = {};
+      if (body) headers['Content-Type'] = 'application/json';
+      if (auth?.token) headers['Authorization'] = 'Bearer ' + auth.token;
+      const r = await fetch(path, {
+        method,
+        headers,
+        body: body ? JSON.stringify(body) : undefined,
+        signal: AbortSignal.timeout(30000)
+      });
+      const raw = await r.text();
+      let data;
+      try { data = JSON.parse(raw); } catch { data = raw; }
+      if (!r.ok) {
+        if (r.status === 401 && auth && !path.startsWith('/api/auth/')) {
+          saveAuth(null);
+          notice('Session expired. Please sign in again.', 'bad');
+        }
+        show(data);
+        throw Error('HTTP ' + r.status + ': ' + (data?.message || data?.error || raw || r.statusText));
+      }
+      return data;
+    }
+
+    function statusClass(s) {
+      return ['CONFIRMED', 'SUCCESS', 'CANCELLED', 'REFUNDED', 'HELD'].includes(s) ? 'good'
+        : ['PAYMENT_FAILED', 'REJECTED', 'FAILED', 'RELEASED'].includes(s) ? 'bad' : 'pending';
+    }
+
+    function syncAuthUI() {
+      const loggedIn = Boolean(auth?.token);
+      const isAdmin = auth?.role === 'ADMIN';
+
+      $('authSection').hidden = loggedIn;
+      $('userBadge').hidden = !loggedIn;
+      $('logoutBtn').hidden = !loggedIn;
+      $('workspaceForms').hidden = !loggedIn;
+      $('create').hidden = !isAdmin;
+      $('workspaceForms').style.gridTemplateColumns = isAdmin ? '1fr 1fr' : '1fr';
+      $('userBookingsSection').hidden = !loggedIn || isAdmin;
+      $('adminDashboard').hidden = !isAdmin;
+
+      if (loggedIn) {
+        $('userBadge').textContent = `${auth.username} (${auth.role})`;
+        $('userBadge').className = 'pill ' + (isAdmin ? 'admin-badge' : 'user-badge');
+        if (!$('customer').value) $('customer').value = auth.username;
+      }
+    }
+
+    function isPastEvent(e) {
+      return e && e.startsAt && new Date(e.startsAt).getTime() < Date.now();
+    }
+
+    function estimate() {
+      const e = events.find(e => String(e.id) === $('eventId').value);
+      $('estimate').textContent = e ? 'Estimated total: ' + money(e.price * Number($('quantity').value || 0)) : 'Select an event';
+      const expired = isPastEvent(e);
+      const warn = $('bookWarning');
+      if (expired) {
+        warn.textContent = 'This event\'s date and time has already passed. Bookings are closed.';
+        warn.hidden = false;
+        $('bookSubmit').disabled = true;
+      } else {
+        warn.textContent = '';
+        warn.hidden = true;
+        $('bookSubmit').disabled = false;
+      }
+    }
+
+    function renderEvents() {
+      const root = $('events'), select = $('eventId'), old = select.value;
+      root.replaceChildren();
+      select.replaceChildren();
+      select.append(new Option('Choose an event', ''));
+      const isAdmin = auth?.role === 'ADMIN';
+
+      for (const e of events) {
+        const expired = isPastEvent(e);
+        select.append(new Option(`${e.name} (${expired ? 'Time passed' : e.available + ' left'})`, e.id));
+        const card = text('article', '', 'event');
+        card.append(
+          text('h3', e.name),
+          text('p', e.venue, 'muted'),
+          text('p', String(e.startsAt).replace('T', ' '), 'muted')
+        );
+        if (expired) card.append(text('span', 'Time passed • Booking closed', 'pill bad'));
+        card.append(
+          text('p', money(e.price), 'price'),
+          text('p', `${e.available} / ${e.capacity} tickets available`)
+        );
+        const bar = text('div', '', 'bar'), fill = text('span', '');
+        fill.style.width = Math.max(0, Math.min(100, 100 * e.available / e.capacity)) + '%';
+        bar.append(fill);
+        card.append(bar);
+
+        if (auth?.token) {
+          const b = text('button', 'Select event', 'secondary');
+          b.onclick = () => {
+            select.value = e.id;
+            estimate();
+            $('book').scrollIntoView({ behavior: 'smooth' });
+            $('customer').focus();
+          };
+          card.append(b);
+        } else {
+          const b = text('button', 'Sign in to book', 'secondary');
+          b.onclick = () => {
+            $('authSection').scrollIntoView({ behavior: 'smooth' });
+            $('loginUsername').focus();
+          };
+          card.append(b);
+        }
+
+        if (isAdmin) {
+          const edit = text('button', 'Edit event', 'secondary');
+          edit.style.marginLeft = '6px';
+          edit.onclick = () => {
+            editing = e.id;
+            for (const key of ['name', 'venue', 'price', 'capacity']) $(key).value = e[key];
+            $('startsAt').value = String(e.startsAt).slice(0, 16);
+            $('eventFormTitle').textContent = 'Edit event #' + e.id;
+            $('saveEvent').textContent = 'Save changes';
+            $('discardEdit').hidden = false;
+            $('editHint').textContent = `${e.capacity - e.available} seats already reserved. Capacity must not be below this number. Price changes affect future bookings only.`;
+            $('create').scrollIntoView({ behavior: 'smooth' });
+          };
+          card.append(edit);
+
+          const del = text('button', 'Delete', 'danger');
+          del.style.marginLeft = '6px';
+          del.onclick = () => {
+            if (confirm(`Delete event "${e.name}"? This will also remove its seat reservations.`)) {
+              action(del, async () => {
+                await api('/api/events/' + e.id, 'DELETE');
+                if (editing === e.id) resetEditor();
+                show({ deletedEventId: e.id, name: e.name });
+                notice('Event deleted: ' + e.name);
+                await refresh();
+              });
+            }
+          };
+          card.append(del);
+        }
+        root.append(card);
+      }
+      if (!events.length) {
+        root.append(text('p', isAdmin ? 'No events yet. Create one below.' : 'No events available yet.', 'muted'));
+      }
+      if (events.some(e => String(e.id) === old)) select.value = old;
+      estimate();
+    }
+
+    function buildBookingRow(b, includeAccount) {
+      const tr = document.createElement('tr');
+      const cols = includeAccount
+        ? [b.username || b.customer, b.customer, events.find(e => e.id === b.eventId)?.name || `#${b.eventId}`, b.quantity, money(b.total)]
+        : [b.customer, events.find(e => e.id === b.eventId)?.name || `#${b.eventId}`, b.quantity, money(b.total)];
+      for (const v of cols) tr.append(text('td', v));
+
+      const st = text('td', '');
+      st.append(text('span', b.status, 'pill ' + statusClass(b.status)));
+      tr.append(st);
+
+      const actions = text('td', '');
+      const p = text('button', 'Payment', 'secondary');
+      p.onclick = () => action(p, async () => {
+        show(await api('/api/payments/' + encodeURIComponent(b.id)));
+        notice('Payment details loaded.');
+      });
+      actions.append(p);
+
+      if (b.status === 'CONFIRMED') {
+        const cancel = text('button', 'Cancel booking', 'secondary');
+        cancel.style.marginLeft = '6px';
+        cancel.onclick = () => {
+          if (confirm('Cancel this booking, refund the simulated payment and release ' + b.quantity + ' tickets?')) {
+            action(cancel, async () => {
+              const result = await api('/api/bookings/' + encodeURIComponent(b.id) + '/cancel', 'POST');
+              show(result);
+              notice('Booking status: ' + result.status, statusClass(result.status));
+              await refresh();
+            });
+          }
+        };
+        actions.append(cancel);
+      }
+      if (b.status.startsWith('PENDING')) {
+        const retry = text('button', 'Retry', 'secondary');
+        retry.style.marginLeft = '6px';
+        retry.onclick = () => action(retry, async () => {
+          const result = await api('/api/bookings/' + encodeURIComponent(b.id) + '/retry', 'POST');
+          show(result);
+          notice('Booking status: ' + result.status, statusClass(result.status));
+          await refresh();
+        });
+        actions.append(retry);
+      }
+      tr.append(actions);
+      return tr;
+    }
+
+    function renderUserBookings(rows) {
+      const root = $('userBookings');
+      root.replaceChildren();
+      for (const b of rows) root.append(buildBookingRow(b, false));
+      if (!rows.length) {
+        const tr = document.createElement('tr'), td = text('td', 'No bookings yet.', 'muted');
+        td.colSpan = 6;
+        tr.append(td);
+        root.append(tr);
+      }
+    }
+
+    function renderAdminActivity(bookings, payments, reservations, users) {
+      const confirmedRev = bookings
+        .filter(b => b.status === 'CONFIRMED')
+        .reduce((sum, b) => sum + Number(b.total || 0), 0);
+
+      const statsRoot = $('adminStats');
+      statsRoot.replaceChildren();
+      for (const [label, val] of [
+        ['Total Events', events.length],
+        ['Total Bookings', bookings.length],
+        ['Confirmed Revenue', money(confirmedRev)],
+        ['Registered Users', users.length]
+      ]) {
+        const card = text('div', '', 'stat');
+        card.append(text('div', label, 'label'), text('div', String(val), 'val'));
+        statsRoot.append(card);
+      }
+
+      const bRoot = $('adminBookings');
+      bRoot.replaceChildren();
+      for (const b of bookings) bRoot.append(buildBookingRow(b, true));
+      if (!bookings.length) {
+        const tr = document.createElement('tr'), td = text('td', 'No bookings yet.', 'muted');
+        td.colSpan = 7; tr.append(td); bRoot.append(tr);
+      }
+
+      const pRoot = $('adminPayments');
+      pRoot.replaceChildren();
+      for (const p of payments) {
+        const tr = document.createElement('tr');
+        tr.append(text('td', p.bookingId), text('td', money(p.amount)));
+        const st = text('td', ''); st.append(text('span', p.status, 'pill ' + statusClass(p.status)));
+        tr.append(st);
+        pRoot.append(tr);
+      }
+      if (!payments.length) {
+        const tr = document.createElement('tr'), td = text('td', 'No payments yet.', 'muted');
+        td.colSpan = 3; tr.append(td); pRoot.append(tr);
+      }
+
+      const rRoot = $('adminReservations');
+      rRoot.replaceChildren();
+      for (const r of reservations) {
+        const tr = document.createElement('tr');
+        tr.append(
+          text('td', r.bookingId),
+          text('td', events.find(e => e.id === r.eventId)?.name || `#${r.eventId}`),
+          text('td', r.quantity),
+          text('td', money(r.total))
+        );
+        const st = text('td', ''); st.append(text('span', r.status, 'pill ' + statusClass(r.status)));
+        tr.append(st);
+        rRoot.append(tr);
+      }
+      if (!reservations.length) {
+        const tr = document.createElement('tr'), td = text('td', 'No reservations yet.', 'muted');
+        td.colSpan = 5; tr.append(td); rRoot.append(tr);
+      }
+
+      const uRoot = $('adminUsers');
+      uRoot.replaceChildren();
+      for (const u of users) {
+        const tr = document.createElement('tr');
+        tr.append(text('td', u.id), text('td', u.username), text('td', u.email));
+        const rl = text('td', ''); rl.append(text('span', u.role, 'pill ' + (u.role === 'ADMIN' ? 'admin-badge' : 'user-badge')));
+        tr.append(rl, text('td', u.createdAt ? new Date(u.createdAt).toLocaleString() : '—'));
+        uRoot.append(tr);
+      }
+    }
+
+    async function refresh() {
+      const calls = [api('/actuator/health'), api('/api/events')];
+      if (auth?.token) {
+        calls.push(api('/api/bookings'));
+        if (auth.role === 'ADMIN') {
+          calls.push(api('/api/payments'), api('/api/events/reservations'), api('/api/auth/users'));
+        }
+      }
+      const results = await Promise.allSettled(calls);
+      const [h, e, b, p, r, u] = results;
+
+      $('health').textContent = h.status === 'fulfilled' ? 'Gateway: ' + h.value.status : 'Gateway unreachable';
+      $('health').className = 'pill ' + (h.status === 'fulfilled' && h.value.status === 'UP' ? 'good' : 'bad');
+
+      if (e.status === 'fulfilled') {
+        events = e.value;
+        renderEvents();
+      } else {
+        $('events').replaceChildren(text('p', e.reason.message, 'muted'));
+      }
+
+      if (auth?.token && b) {
+        const bookings = b.status === 'fulfilled' ? b.value : [];
+        if (auth.role === 'ADMIN') {
+          renderAdminActivity(
+            bookings,
+            p?.status === 'fulfilled' ? p.value : [],
+            r?.status === 'fulfilled' ? r.value : [],
+            u?.status === 'fulfilled' ? u.value : []
+          );
+        } else {
+          renderUserBookings(bookings);
+        }
+      }
+    }
+
+    async function action(button, fn) {
+      button.disabled = true;
+      try { await fn(); }
+      catch (e) { notice(e.message, 'bad'); }
+      finally { button.disabled = false; }
+    }
+
+    $('tabLogin').onclick = () => {
+      $('tabLogin').classList.add('active');
+      $('tabRegister').classList.remove('active');
+      $('loginForm').hidden = false;
+      $('registerForm').hidden = true;
+    };
+    $('tabRegister').onclick = () => {
+      $('tabRegister').classList.add('active');
+      $('tabLogin').classList.remove('active');
+      $('registerForm').hidden = false;
+      $('loginForm').hidden = true;
+    };
+
+    document.querySelectorAll('[data-admin-tab]').forEach(btn => {
+      btn.onclick = () => {
+        activeAdminTab = btn.dataset.adminTab;
+        document.querySelectorAll('[data-admin-tab]').forEach(b => b.classList.toggle('active', b === btn));
+        $('adminTabBookings').hidden = activeAdminTab !== 'bookings';
+        $('adminTabPayments').hidden = activeAdminTab !== 'payments';
+        $('adminTabReservations').hidden = activeAdminTab !== 'reservations';
+        $('adminTabUsers').hidden = activeAdminTab !== 'users';
+      };
+    });
+
+    $('loginForm').onsubmit = e => {
+      e.preventDefault();
+      const f = new FormData(e.target);
+      action(e.submitter, async () => {
+        const res = await api('/api/auth/login', 'POST', {
+          username: f.get('username').trim(),
+          password: f.get('password')
+        });
+        saveAuth(res);
+        show({ username: res.username, role: res.role, token: '***' });
+        notice(`Signed in as ${res.username} (${res.role})`);
+        e.target.reset();
+        await refresh();
+      });
+    };
+
+    $('registerForm').onsubmit = e => {
+      e.preventDefault();
+      const f = new FormData(e.target);
+      action(e.submitter, async () => {
+        const res = await api('/api/auth/register', 'POST', {
+          username: f.get('username').trim(),
+          email: f.get('email').trim(),
+          password: f.get('password')
+        });
+        saveAuth(res);
+        show({ username: res.username, role: res.role, token: '***' });
+        notice(`Account created! Signed in as ${res.username}`);
+        e.target.reset();
+        await refresh();
+      });
+    };
+
+    $('logoutBtn').onclick = () => {
+      saveAuth(null);
+      $('customer').value = '';
+      notice('Signed out.');
+      refresh();
+    };
+
+    $('refresh').onclick = () => action($('refresh'), refresh);
+    $('eventId').onchange = estimate;
+    $('quantity').oninput = estimate;
+
+    const tomorrow = new Date(Date.now() + 86400000);
+    tomorrow.setMinutes(tomorrow.getMinutes() - tomorrow.getTimezoneOffset());
+    $('startsAt').value = tomorrow.toISOString().slice(0, 16);
+
+    function resetEditor() {
+      editing = null;
+      $('create').reset();
+      $('startsAt').value = tomorrow.toISOString().slice(0, 16);
+      $('eventFormTitle').textContent = 'Create an event';
+      $('saveEvent').textContent = 'Create event';
+      $('discardEdit').hidden = true;
+      $('editHint').textContent = '';
+    }
+    $('discardEdit').onclick = resetEditor;
+
+    $('create').onsubmit = e => {
+      e.preventDefault();
+      const f = new FormData(e.target);
+      action(e.submitter, async () => {
+        const wasEditing = editing !== null;
+        const result = await api(wasEditing ? '/api/events/' + editing : '/api/events', wasEditing ? 'PUT' : 'POST', {
+          name: f.get('name').trim(),
+          venue: f.get('venue').trim(),
+          startsAt: f.get('startsAt'),
+          price: Number(f.get('price')),
+          capacity: Number(f.get('capacity'))
+        });
+        show(result);
+        notice((wasEditing ? 'Event updated: ' : 'Event created: ') + result.name);
+        resetEditor();
+        await refresh();
+        $('eventId').value = result.id;
+        estimate();
+      });
+    };
+
+    $('book').onsubmit = e => {
+      e.preventDefault();
+      const f = new FormData(e.target);
+      action(e.submitter, async () => {
+        const result = await api('/api/bookings', 'POST', {
+          eventId: Number(f.get('eventId')),
+          customer: f.get('customer').trim(),
+          quantity: Number(f.get('quantity')),
+          simulateFailure: f.has('simulateFailure')
+        });
+        show(result);
+        notice('Booking status: ' + result.status, statusClass(result.status));
+        await refresh();
+      });
+    };
+
+    syncAuthUI();
+    refresh();
+  </script>
+</body>
+
+</html>

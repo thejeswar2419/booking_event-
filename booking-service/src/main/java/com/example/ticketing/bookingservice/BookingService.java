@@ -10,8 +10,10 @@ public class BookingService {
  private final BookingRepository repo; private final EventClient events; private final PaymentClient payments;
  public BookingService(BookingRepository repo,EventClient events,PaymentClient payments){this.repo=repo;this.events=events;this.payments=payments;}
  public List<Booking> all(){return repo.findAll();}
+ public List<Booking> forUser(String username){return repo.findByUsername(username);}
  public Booking get(String id){return repo.findById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Booking not found"));}
- public Booking create(Long eventId,String customer,int quantity,boolean fail){Booking b=new Booking();b.id=UUID.randomUUID().toString();b.eventId=eventId;b.customer=customer;b.quantity=quantity;b.simulateFailure=fail;b.status="PENDING_RESERVATION";repo.saveAndFlush(b);return retry(b.id);}
+ public Booking create(Long eventId,String customer,int quantity,boolean fail){return create(eventId,customer,customer,quantity,fail);}
+ public Booking create(Long eventId,String username,String customer,int quantity,boolean fail){Booking b=new Booking();b.id=UUID.randomUUID().toString();b.eventId=eventId;b.username=username;b.customer=(customer==null||customer.isBlank())?username:customer.trim();b.quantity=quantity;b.simulateFailure=fail;b.status="PENDING_RESERVATION";b.createdAt=java.time.Instant.now();repo.saveAndFlush(b);return retry(b.id);}
  // Confirmed bookings can be cancelled. Persist each step so retries are safe.
  public synchronized Booking cancel(String id){
   Booking b=get(id);

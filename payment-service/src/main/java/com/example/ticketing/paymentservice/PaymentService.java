@@ -4,10 +4,12 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.http.HttpStatus;
 import java.math.BigDecimal;
+import java.util.List;
 @Service
 public class PaymentService {
  private final PaymentRepository repo;
  public PaymentService(PaymentRepository repo){this.repo=repo;}
+ public List<Payment> all(){return repo.findAll();}
  // One service instance for the learning project; serialize duplicate payment attempts.
  public synchronized Payment charge(String bookingId,BigDecimal amount,boolean simulateFailure){return persist(bookingId,amount,simulateFailure);}
  private Payment persist(String bookingId,BigDecimal amount,boolean fail){

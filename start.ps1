@@ -5,6 +5,7 @@ $logs = Join-Path $root 'logs'
 $state = Join-Path $logs 'launcher-processes.json'
 $services = @(
     @{ Name='discovery-server'; Port=8761 },
+    @{ Name='auth-service'; Port=8084 },
     @{ Name='event-service'; Port=8081 },
     @{ Name='payment-service'; Port=8083 },
     @{ Name='booking-service'; Port=8082 },
@@ -55,7 +56,7 @@ try {
     while ((Get-Date) -lt $deadline) {
         try {
             $null = Invoke-RestMethod -Uri 'http://localhost:8080/api/events' -TimeoutSec 5
-            $null = Invoke-RestMethod -Uri 'http://localhost:8080/api/bookings' -TimeoutSec 5
+            $null = Invoke-RestMethod -Uri 'http://localhost:8080/actuator/health' -TimeoutSec 5
             $ready = $true; break
         } catch { Start-Sleep -Seconds 3 }
     }

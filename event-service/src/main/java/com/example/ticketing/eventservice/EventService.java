@@ -11,6 +11,7 @@ public class EventService {
  private final EventRepository events; private final ReservationRepository reservations;
  public EventService(EventRepository events,ReservationRepository reservations){this.events=events;this.reservations=reservations;}
  public List<Event> all(){return events.findAll();}
+ public List<Reservation> allReservations(){return reservations.findAll();}
  public Event get(Long id){return events.findById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Event not found"));}
  public Event create(String name,String venue,LocalDateTime startsAt,BigDecimal price,int capacity){Event e=new Event();e.name=name;e.venue=venue;e.startsAt=startsAt;e.price=price;e.capacity=capacity;e.available=capacity;return events.save(e);}
  // Preserve occupied seats when changing total capacity. Use the same lock as reserve/release.
@@ -20,6 +21,11 @@ public class EventService {
   if(capacity<occupied)throw new ResponseStatusException(HttpStatus.CONFLICT,"Capacity cannot be below reserved tickets: "+occupied);
   e.name=name;e.venue=venue;e.startsAt=startsAt;e.price=price;e.capacity=capacity;e.available=capacity-occupied;
   return e;
+ }
+ @Transactional public void delete(Long id){
+  Event e=events.lock(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Event not found"));
+  reservations.deleteByEventId(id);
+  events.delete(e);
  }
  @Transactional public Reservation reserve(Long eventId,String bookingId,int quantity){
   Event e=events.lock(eventId).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Event not found"));

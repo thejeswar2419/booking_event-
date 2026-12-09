@@ -4,6 +4,7 @@ Set-Location -LiteralPath $PSScriptRoot
 $state = Join-Path $PSScriptRoot 'logs/launcher-processes.json'
 $services = @(
     @{ Name='discovery-server'; Port=8761 },
+    @{ Name='auth-service'; Port=8084 },
     @{ Name='event-service'; Port=8081 },
     @{ Name='payment-service'; Port=8083 },
     @{ Name='booking-service'; Port=8082 },
@@ -71,7 +72,7 @@ if ($remaining.Count -gt 0) {
     exit 1
 }
 Remove-Item -LiteralPath $state
-$busy = @(Get-NetTCPConnection -LocalPort 8761,8080,8081,8082,8083 -State Listen -ErrorAction SilentlyContinue)
+$busy = @(Get-NetTCPConnection -LocalPort 8761,8080,8081,8082,8083,8084 -State Listen -ErrorAction SilentlyContinue)
 if ($busy.Count -gt 0) {
     Write-Warning 'Some project ports are still occupied. No unrelated processes were stopped. Use stop.cmd -Recover to inspect matching Java applications.'
     exit 1
