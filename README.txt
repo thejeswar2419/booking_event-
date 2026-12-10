@@ -8,5 +8,5 @@ Logs: logs/<service>.out.log and logs/<service>.err.log.
 The working directory stays at the project root to preserve the existing data/ database paths.
 The launcher does not delete database files, kill unrelated processes, or modify Jenkins.
 If startup fails, inspect logs and run stop.cmd before retrying.
-Windows Stop-Process terminates the managed JVMs; avoid stopping during active writes. H2 uses persistent database files.
-Requires existing Java 21, Maven, and Windows PowerShell 5.1. No administrator access or Docker required.
+Windows Stop-Process terminates the managed JVMs; avoid stopping during active writes. The project uses MySQL; start it with docker compose up -d mysql.
+Requires existing Java 21, Maven, MySQL (or Docker), and Windows PowerShell 5.1.
