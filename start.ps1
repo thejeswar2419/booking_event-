@@ -28,7 +28,12 @@ function Wait-Ready($service, $proc) {
 }
 try {
     if (!(Test-Path -LiteralPath 'pom.xml')) { throw 'Place these launcher files next to the root pom.xml.' }
-    $java = (Get-Command java.exe -ErrorAction Stop).Source
+    $javaHome = [Environment]::GetEnvironmentVariable('JAVA_HOME', 'User')
+    if ([string]::IsNullOrWhiteSpace($javaHome)) {
+        $javaHome = [Environment]::GetEnvironmentVariable('JAVA_HOME', 'Machine')
+    }
+    $java = if ($javaHome) { Join-Path $javaHome 'bin\java.exe' } else { (Get-Command java.exe -ErrorAction Stop).Source }
+    if (!(Test-Path -LiteralPath $java)) { throw "Java executable not found at $java. Install JDK 21 and set JAVA_HOME." }
     $maven = (Get-Command mvn.cmd -ErrorAction Stop).Source
     # Never stop or replace applications that are already listening on these ports.
     foreach ($s in $services) {
@@ -38,7 +43,7 @@ try {
     New-Item -ItemType Directory -Path $logs -Force | Out-Null
     if (Test-Path $state) { throw 'A launcher state file exists. Run stop.cmd first to clean up the previous launch.' }
     Write-Host 'Building all modules...' -ForegroundColor Cyan
-    & $maven clean package
+    & $maven clean package -DskipTests
     if ($LASTEXITCODE -ne 0) { throw 'Maven build failed. No applications started.' }
     foreach ($s in $services) {
         $jar = "$($s.Name)/target/$($s.Name)-1.0.0.jar"

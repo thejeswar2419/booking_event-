@@ -4,7 +4,7 @@ A moderate learning project: three independent business services plus Eureka and
 
 ## Architecture
 
-Client → Gateway (8080) → Event (8081), Booking (8082), Payment (8083). All register with Eureka (8761). Booking calls Event and Payment via OpenFeign and discovery. Each business service owns its database. H2 file databases work out of the box; MySQL is optional.
+Client → Gateway (8080) → Event (8081), Booking (8082), Payment (8083). All register with Eureka (8761). Booking calls Event and Payment via OpenFeign and discovery. Each business service owns a separate MySQL database.
 
 ## Start locally (Windows PowerShell or terminal)
 
@@ -24,7 +24,7 @@ java -jar booking-service/target/booking-service-1.0.0.jar
 java -jar api-gateway/target/api-gateway-1.0.0.jar
 ```
 
-Wait for registration at http://localhost:8761 before sending requests. IntelliJ: open root pom.xml and run the five Application classes instead. To use MySQL, run `docker compose up -d`, then add `--spring.profiles.active=mysql` to each of the three business-service java commands. Defaults are localhost:3306, root/root; override DB_URL, DB_USER, DB_PASSWORD as needed. The compose file starts only MySQL. The Dockerfile can build any module with `docker build --build-arg MODULE=event-service -t event-service .`; container networking is not configured by the local quickstart.
+Start MySQL first with `docker compose up -d mysql`, then wait until it is healthy. Compose publishes MySQL at `localhost:3406` (container port 3306), with username `root` and password `root` by default. Override `DB_URL`, `DB_USER`, and `DB_PASSWORD` when needed. Wait for registration at http://localhost:8761 before sending requests. IntelliJ: open root pom.xml and run the five Application classes instead. The Dockerfile can build any module with `docker build --build-arg MODULE=event-service -t event-service .`; container networking is not configured by the local quickstart.
 
 ## Test with Postman
 
@@ -57,3 +57,11 @@ Internal reservation and charge endpoints are also reachable in this demo; do no
 10. Stop Payment Service, create booking, restart Payment Service, retry the pending booking to see recovery.
 
 The application is a local educational prototype, not production-ready. No live build verification is implied by this README.
+
+## Resilience
+
+- Booking Service applies retries, circuit breakers, and bulkheads to Event and Payment calls.
+- Transient downstream failures leave the booking in a persisted pending state so it can be retried safely.
+- The API Gateway uses connect/response timeouts, safe GET retries, and circuit breakers.
+- If a downstream service is unavailable, the gateway returns HTTP 503 with a JSON fallback response.
+- Circuit-breaker health is exposed through `/actuator/health`.
